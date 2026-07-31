@@ -25,53 +25,105 @@ One button. Say a name. Make a call.
 5. The app reads it back: *"You want to call [Name] — is that correct?"*
 6. She says **"Yes"** and the call goes through. **"No"** to try again.
 
-No menus. No tiny buttons. No passwords. No frustration.
+And if her voice isn't cooperating that day, it reads the names aloud instead and she presses the same button on the one she wants. There is no way to end up stuck.
+
+---
+
+## Why v1 didn't work, and what changed
+
+The first version could hear her fine. It just threw away what it heard.
+
+### It compared spoken names as raw text
+
+`ContactHelper` matched with exact word equality and a prefix check. Parkinson's affects articulation, so the recognizer returns names spelled the way they sounded — "Marjorie" comes back as `margery`, "Kathleen" as `cathleen`. `"margery".startsWith("marjorie")` is false, so: no match, *"Didn't catch that."*
+
+Names are now compared **phonetically**, using Double Metaphone, plus Jaro-Winkler and bigram similarity. `margery`, `marjory`, `margerie` and `marjery` all resolve to Marjorie Hall.
+
+### It could dial the wrong person on purpose
+
+"call Mom" split into `["call", "mom"]`. The rule that needed *all* words to appear in the contact name failed, so it fell through to the rule where *any* word prefix-matched — where **"call" matched a contact named "Callie" and scored exactly the same as "mom" matching "Mom"**. `maxByOrNull` returned whichever came first. That's a coin flip between the right person and a stranger, and it's the most likely source of the wrong-number calls.
+
+Command words are now stripped before matching and can never select a contact.
+
+### "No" could place a call
+
+The confirmation step had `"call"` in its list of *affirmatives* and used substring matching, so answering *"no, I want to call Betty"* dialled whoever was pending. A "no" anywhere in the answer is now a rejection, full stop.
+
+### It only looked at one guess
+
+It walked the recognizer's alternatives and stopped at the first that matched anything — so a weak match on guess #1 beat a perfect match on guess #3. Now **every** hypothesis is scored against every contact and the global best wins, including partial results, which for an unclear speaker are often closer to the truth than the final answer.
+
+### One interruption killed it permanently
+
+`isActive` was cleared in `onPause()` and never restored, because there was no `onResume()`. A single notification part-way through and every callback silently returned. The dialer is now an explicit state machine where every stage is re-enterable.
+
+### The button couldn't open the dialer on a modern phone
+
+The service called `startActivity()` from the background, which Android 10+ blocks outright. The manifest already asked for `USE_FULL_SCREEN_INTENT` — the correct mechanism — but nothing used it. It does now, the same way an incoming call does.
+
+### The firmware never configured the button pin
+
+`setup()` had no `pinMode(BUTTON_PIN, INPUT_PULLUP)`, leaving GPIO 13 floating. The disconnect check was also inverted (`!connected && ...` can never fire on a dropped link), so a lost connection was never noticed.
+
+---
+
+## What's new
+
+**It learns her voice.** Every confirmed call files what the recognizer heard against that contact. Mis-transcriptions are consistent for a given speaker, so one correction is permanent — and the most valuable case is when speech fails and she reaches someone by scanning instead, because whatever it misheard *then* is exactly the mapping worth keeping.
+
+**Single-switch scanning.** After two unsuccessful attempts it stops asking and starts reading names aloud, most-called first, with a generous pause on each. She presses the button on the one she wants. No speech, no aiming at a touch target. The volume keys work as a backup switch.
+
+**It uses her call history.** `TIMES_CONTACTED` stopped being maintained in Android 10, so familiarity is computed from the call log directly. It only ever breaks near-ties — it can't promote a bad match.
+
+**Nicknames, both directions.** "Betty" finds Elizabeth; "Peggy" finds Margaret.
+
+**A teaching screen.** Sit with her, she says a name, and you see exactly what the recognizer produced and how every contact scored — then tell it who she meant. This is the part that was missing: there was previously no way to tell whether the microphone heard nothing, the recognizer produced nonsense, or the matching logic threw away a perfect transcription. It was usually the last one.
+
+**It never blames her.** No error codes, no dead ends. Every failure path leads somewhere.
 
 ---
 
 ## How It Works
 
-Two parts that talk to each other over Bluetooth Low Energy (BLE).
+Two parts that talk over Bluetooth Low Energy.
 
-### The Button (ESP32 Hardware)
-An Aitrip ESP32-S3 microcontroller lives inside a physical button on her table. Press it, and the ESP32 sends a `PRESS` signal over BLE to her Android phone. The onboard LED blinks while it's scanning for the phone and goes solid when it's connected — easy to see at a glance if it's ready.
+### The Button (ESP32)
+An Aitrip ESP32-S3 inside a physical button. It connects to the phone and writes `PRESS` when held. The LED blinks while searching, goes solid when connected, and double-blinks each time a press is sent — so a flat battery looks different from a phone that isn't listening.
+
+It now finds the phone by **service UUID** rather than Bluetooth name, so the app no longer has to rename the phone's Bluetooth adapter system-wide.
 
 ### The Android App
-A background service (`ButtonService`) runs silently at all times, listening for the BLE signal. When the button is pressed:
-
-- The screen wakes up
-- `DialerActivity` launches full-screen with large, high-contrast text
-- A warm recorded voice asks who she'd like to call
-- Android speech recognition listens for a name
-- The app fuzzy-matches what it heard against her contacts — "Mom", "call Mom", a first name, whatever — and finds the right person
-- It reads the name back and asks for confirmation
-- She says yes, the call is placed
-
-The service also starts automatically on reboot, so it's always ready without her needing to do anything.
+`ButtonService` runs in the foreground waiting for the button. On a press it posts a full-screen-intent notification, which the system uses to launch `DialerActivity` over the lock screen.
 
 ---
 
 ## Project Structure
 
 ```
-granna_global/
-├── app/src/main/java/com/sovereignvoice/granna/
-│   ├── MainActivity.kt          # Entry point, permissions, service launcher
-│   ├── DialerActivity.kt        # Full-screen voice dialer UI and logic
-│   ├── ButtonService.kt         # BLE GATT server, foreground service, button listener
-│   ├── ContactHelper.kt         # Reads contacts, fuzzy name matching
-│   └── BootReceiver.kt          # Auto-starts the service on reboot
+app/src/main/java/com/sovereignvoice/granna/
+├── MainActivity.kt              # Setup, permissions, service launcher
+├── DialerActivity.kt            # Voice dialer — explicit state machine
+├── TrainingActivity.kt          # Teaching and diagnostics screen
+├── ButtonService.kt             # BLE GATT server + full-screen-intent launch
+├── BootReceiver.kt              # Restarts the service after a reboot
 │
-├── app/src/main/res/
-│   ├── layout/                  # Large-text, high-contrast UI layouts
-│   └── raw/                     # Custom recorded audio prompts
-│       ├── who_to_call.mp3      # "Who would you like to call?"
-│       ├── call_prefix.mp3      # "You want to call..."
-│       └── is_that_correct.mp3  # "...is that correct?"
+├── match/                       # Pure Kotlin, no Android — unit tested
+│   ├── DoubleMetaphone.kt       #   phonetic encoding
+│   ├── StringDistance.kt        #   Levenshtein, Jaro-Winkler, Dice
+│   ├── TextNormalizer.kt        #   filler stripping, yes/no classification
+│   ├── Nicknames.kt             #   bidirectional nickname table
+│   ├── NameMatcher.kt           #   the scoring engine
+│   └── MatchModels.kt
 │
-└── esp32_firmware/
-    └── granna_button/
-        └── granna_button.ino    # ESP32-S3 firmware — BLE client, button handler
+├── contacts/ContactRepository.kt  # Contacts, nicknames, call-history prior
+├── learn/AliasStore.kt            # Learned pronunciations
+├── scan/ScanController.kt         # Single-switch scanning
+└── speech/
+    ├── VoiceInput.kt            # Hypothesis harvesting, silent retries
+    └── Prompts.kt               # Audio focus, prompt sequencing
+
+app/src/test/java/.../match/     # 40 tests covering the real failure cases
+esp32_firmware/granna_button/    # ESP32-S3 firmware
 ```
 
 ---
@@ -82,36 +134,44 @@ granna_global/
 |------|---------|
 | Microcontroller | Aitrip ESP32-S3 DevKit |
 | Button pin | GPIO 13 (internal pull-up, active LOW) |
-| LED pin | GPIO 48 (onboard RGB, status indicator) |
+| LED pin | GPIO 48 (onboard, status indicator) |
 | BLE role | Client — scans for and connects to the Android app |
 
 **Wiring:** One side of the button to GPIO 13, the other to GND.
 
----
-
-## BLE Communication
-
-The Android app advertises as a BLE peripheral named `GrannaListener`. The ESP32 scans for it, connects, and writes `"PRESS"` to the GATT characteristic when the button is held.
-
-Both sides use the same UUIDs:
-- **Service:** `12345678-1234-1234-1234-123456789abc`
-- **Characteristic:** `12345678-1234-1234-1234-123456789abd`
+**BLE UUIDs** (shared by both sides):
+- Service: `12345678-1234-1234-1234-123456789abc`
+- Characteristic: `12345678-1234-1234-1234-123456789abd`
 
 ---
 
 ## Building & Installing
 
 ### Android App
-1. Open the project in Android Studio
-2. Connect an Android phone (API 26+ / Android 8.0 or higher)
-3. Grant all requested permissions (Bluetooth, Contacts, Microphone, Phone)
-4. Build and run
+1. Open in Android Studio and run, or `./gradlew assembleDebug`
+2. Requires JDK 17+ (Android Studio's bundled JDK works; AGP 8.5.2, Gradle 8.8)
+3. Android 8.0+ (API 26)
+4. Grant permissions when asked. Contacts, microphone and phone are required; call log and notifications are optional but recommended
+5. On Android 14+, allow the full-screen-intent permission when prompted — without it the button can't open the dialer on a locked phone
+
+Run the tests with `./gradlew test`.
 
 ### ESP32 Firmware
-1. Install the [Arduino IDE](https://www.arduino.cc/en/software) with ESP32 board support
-2. Open `esp32_firmware/granna_button/granna_button.ino`
-3. Select your ESP32-S3 board
-4. Flash using `flash.bat` or the Arduino IDE upload button
+Run `flash.bat`. It finds `arduino-cli`, installs ESP32 board support if needed, detects the port, compiles and uploads.
+
+---
+
+## Setting it up with her
+
+Worth doing in one sitting:
+
+1. Install, grant permissions, confirm the button connects (LED solid)
+2. Open **Practise and Teach**
+3. Have her say the ten or so people she calls most, one at a time
+4. Watch what it heard and how it scored. Where it's wrong, tell it who she meant — it remembers immediately
+5. Try the real dialer
+
+Anything still unreliable after that will fall through to scanning, which works regardless.
 
 ---
 

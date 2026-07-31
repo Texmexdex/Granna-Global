@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  All user-facing wording lives here.
+
+  One rule throughout: nothing ever tells her she failed. The app takes
+  responsibility ("I didn't quite catch that", "let me read the list"), never
+  reports an error code, and never leaves a message on screen without also
+  offering a way forward. Being made to feel like the problem is what stopped
+  her using the last phone.
+-->
+<resources>
+    <string name="app_name">Granna</string>
+
+    <!-- ── Home screen ─────────────────────────────────────────────────── -->
+    <string name="main_title">Granna</string>
+    <string name="main_make_a_call">MAKE A CALL</string>
+    <string name="main_practice">PRACTISE AND TEACH</string>
+    <string name="main_ready">Ready.\nPress the button any time.</string>
+    <string name="main_starting">Starting up…</string>
+    <string name="main_permissions_needed">A few permissions are needed before this can work.</string>
+    <string name="main_grant_permissions">GRANT PERMISSIONS</string>
+    <string name="main_fullscreen_needed">Allow Granna to open over the lock screen so the button works when the phone is asleep.</string>
+    <string name="main_open_settings">OPEN SETTINGS</string>
+    <string name="main_contacts_loaded">%1$d people ready to call</string>
+
+    <!-- ── Dialer, on screen ───────────────────────────────────────────── -->
+    <string name="dialer_getting_ready">Just a moment…</string>
+    <string name="dialer_who_to_call">Who would you like to call?</string>
+    <string name="dialer_listening">Listening…</string>
+    <string name="dialer_hearing_you">I can hear you…</string>
+    <string name="dialer_heard">I heard: “%1$s”</string>
+    <string name="dialer_once_more">Let\'s try that once more</string>
+    <string name="dialer_which_one">Which one?</string>
+    <string name="dialer_choice_label">%1$d.  %2$s</string>
+    <string name="dialer_call_name">Call %1$s?</string>
+    <string name="dialer_say_yes_or_no">Say yes or no</string>
+    <string name="dialer_press_when_you_hear">Press the button when you hear the name</string>
+    <string name="dialer_scan_position">%1$d of %2$d</string>
+    <string name="dialer_calling">Calling %1$s…</string>
+    <string name="dialer_no_contacts">There are no contacts on this phone yet.</string>
+    <string name="dialer_no_number">There\'s no phone number saved for %1$s.</string>
+    <string name="dialer_could_not_call">The call couldn\'t be started.</string>
+    <string name="dialer_need_microphone">The microphone permission is switched off.</string>
+
+    <!-- ── Dialer, spoken aloud ────────────────────────────────────────── -->
+    <!-- Fallbacks for the recorded clips, used if a clip won't play. -->
+    <string name="speech_who_to_call">Who would you like to call?</string>
+    <string name="speech_you_want_to_call">You want to call</string>
+    <string name="speech_is_that_correct">Is that correct?</string>
+
+    <string name="speech_who_else">Who would you like to call?</string>
+    <string name="speech_say_again">I didn\'t quite catch that. Say the name again whenever you\'re ready.</string>
+    <string name="speech_which_one">I found a few. Say the number.</string>
+    <string name="speech_choice_item">Number %1$d, %2$s.</string>
+    <string name="speech_confirm_retry">Sorry — did you want to call %1$s?</string>
+    <string name="speech_lets_try_list">Let me read the list instead.</string>
+    <string name="speech_press_when_you_hear">Press the button when you hear the name you want.</string>
+    <string name="speech_start_list_again">That\'s everyone. I\'ll start again.</string>
+    <string name="speech_no_contacts">There are no contacts saved on this phone yet.</string>
+
+    <!-- ── Teaching screen ─────────────────────────────────────────────── -->
+    <string name="training_title">Practise and Teach</string>
+    <string name="training_intro">Press Listen, then say a name the way you normally would. You\'ll see exactly what the phone heard, and you can tell it who you meant.</string>
+    <string name="training_listen">LISTEN</string>
+    <string name="training_listening">Listening…</string>
+    <string name="training_heard_nothing">Nothing was picked up that time.</string>
+    <string name="training_heard_label">Heard: %1$s</string>
+    <string name="training_no_matches">No contact came close to that. Pick the right person below and it will remember.</string>
+    <string name="training_matches_label">Best guesses</string>
+    <string name="training_match_row">%1$s — %2$d%% (%3$s)</string>
+    <string name="training_taught">Learned. “%1$s” now means %2$s.</string>
+    <string name="training_pick_person">TELL IT WHO I MEANT</string>
+    <string name="training_forget_all">FORGET EVERYTHING LEARNED</string>
+    <string name="training_forgotten">Everything learned has been cleared.</string>
+    <string name="training_choose_contact">Who did you mean?</string>
+
+    <!--
+      Backup and restore. What the app learns lives in private storage that
+      Android wipes on uninstall and nothing can reach without root, so without
+      this the teaching session would be lost on any reinstall, new phone, or
+      change of signing key. Entries are keyed by phone number, so a backup
+      restores correctly onto a different handset.
+    -->
+    <string name="training_backup">BACK UP WHAT IT\'S LEARNED</string>
+    <string name="training_restore">RESTORE FROM A BACKUP</string>
+    <string name="training_backup_saved">Backup saved. Keep it somewhere safe — it will restore onto a new phone.</string>
+    <string name="training_backup_failed">The backup couldn\'t be written to that location.</string>
+    <string name="training_restore_done">Restored %1$d learned pronunciations across %2$d people.</string>
+    <string name="training_restore_missing">Not on this phone: %1$s</string>
+    <string name="training_restore_failed">That file couldn\'t be read as a Granna backup.</string>
+
+    <!-- ── Background service ──────────────────────────────────────────── -->
+    <string name="service_channel_name">Granna</string>
+    <string name="service_channel_description">Keeps the call button working</string>
+    <string name="service_alert_channel_name">Button pressed</string>
+    <string name="service_alert_channel_description">Opens the dialer when the button is pressed</string>
+    <string name="service_running">Granna is ready</string>
+    <string name="service_waiting">Waiting for the button…</string>
+    <string name="service_button_pressed">Opening the dialer…</string>
+    <string name="service_open_dialer">Tap to make a call</string>
+</resources>

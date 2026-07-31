@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Touch targets are far larger than the platform minimum of 48dp. A tremor
+      turns a normal-sized button into a coin toss, so anything tappable here is
+      big enough to hit without aiming.
+    -->
+    <dimen name="choice_button_height">96dp</dimen>
+    <dimen name="primary_button_height">112dp</dimen>
+    <dimen name="secondary_button_height">80dp</dimen>
+</resources>

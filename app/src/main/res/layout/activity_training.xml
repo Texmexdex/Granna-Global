@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  Diagnostic screen, used by whoever is helping her set it up. Denser than the
+  dialer on purpose — this one is meant to be read, not shouted at across a room.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/training_title"
+            android:textSize="30sp"
+            android:textStyle="bold"
+            android:textColor="#FFFFFF"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/training_intro"
+            android:textSize="16sp"
+            android:textColor="#AAAAAA"
+            android:layout_marginBottom="20dp" />
+
+        <Button
+            android:id="@+id/btnListen"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/primary_button_height"
+            android:text="@string/training_listen"
+            android:textSize="26sp"
+            android:textStyle="bold"
+            android:textColor="#000000"
+            android:backgroundTint="#00CC44"
+            android:layout_marginBottom="12dp" />
+
+        <ProgressBar
+            android:id="@+id/levelMeter"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="14dp"
+            android:max="100"
+            android:progress="0"
+            android:progressTint="#00CC44"
+            android:progressBackgroundTint="#222222"
+            android:visibility="invisible"
+            android:layout_marginBottom="16dp" />
+
+        <TextView
+            android:id="@+id/tvHeard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textSize="17sp"
+            android:textColor="#FFFFFF"
+            android:fontFamily="monospace"
+            android:layout_marginBottom="16dp" />
+
+        <TextView
+            android:id="@+id/tvMatches"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textSize="17sp"
+            android:textColor="#00CC44"
+            android:fontFamily="monospace"
+            android:layout_marginBottom="20dp" />
+
+        <Button
+            android:id="@+id/btnTeach"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/secondary_button_height"
+            android:text="@string/training_pick_person"
+            android:textSize="18sp"
+            android:textColor="#000000"
+            android:backgroundTint="#FFAA00"
+            android:visibility="gone"
+            android:layout_marginBottom="24dp" />
+
+        <Button
+            android:id="@+id/btnBackup"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/secondary_button_height"
+            android:text="@string/training_backup"
+            android:textSize="16sp"
+            android:textColor="#FFFFFF"
+            android:backgroundTint="#2A4D6E"
+            android:layout_marginBottom="12dp" />
+
+        <Button
+            android:id="@+id/btnRestore"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/secondary_button_height"
+            android:text="@string/training_restore"
+            android:textSize="16sp"
+            android:textColor="#FFFFFF"
+            android:backgroundTint="#2A4D6E"
+            android:layout_marginBottom="24dp" />
+
+        <Button
+            android:id="@+id/btnForget"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/secondary_button_height"
+            android:text="@string/training_forget_all"
+            android:textSize="16sp"
+            android:textColor="#FFFFFF"
+            android:backgroundTint="#552222" />
+
+    </LinearLayout>
+</ScrollView>

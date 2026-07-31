@@ -1,111 +1,211 @@
 package com.sovereignvoice.granna
 
 import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
+import android.provider.Settings
+import android.view.View
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.sovereignvoice.granna.contacts.ContactRepository
 import com.sovereignvoice.granna.databinding.ActivityMainBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
+/**
+ * Home screen and setup.
+ *
+ * Mostly it stays out of the way — the whole point is that she uses the button,
+ * not this. Its job is to make sure everything the button needs is switched on,
+ * and to provide the way in to the teaching screen.
+ */
 class MainActivity : AppCompatActivity() {
+
+    private companion object {
+        /**
+         * Without these the app cannot do its job at all.
+         *
+         * Note the original list included FOREGROUND_SERVICE_CONNECTED_DEVICE,
+         * which is an install-time permission. Runtime requests for it are
+         * meaningless and only muddy the prompt she has to answer.
+         */
+        val REQUIRED = buildList {
+            add(Manifest.permission.CALL_PHONE)
+            add(Manifest.permission.READ_CONTACTS)
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+                add(Manifest.permission.BLUETOOTH_ADVERTISE)
+            }
+        }
+
+        /**
+         * Useful but not essential. The call log supplies the familiarity
+         * ranking that breaks ties between similar names; notifications carry
+         * the full-screen intent that opens the dialer from a sleeping phone.
+         * Refusing either leaves a working app, just a slightly worse one.
+         */
+        val OPTIONAL = buildList {
+            add(Manifest.permission.READ_CALL_LOG)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     private lateinit var binding: ActivityMainBinding
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val status = intent?.getStringExtra("status")
-            if (status != null) {
-                binding.tvStatus.text = status
+            intent?.getStringExtra(ButtonService.EXTRA_STATUS)?.let {
+                binding.tvStatus.text = it
             }
         }
     }
+    private var receiverRegistered = false
+    private var askedOptional = false
 
-    private val PERMISSIONS = mutableListOf(
-        Manifest.permission.CALL_PHONE,
-        Manifest.permission.READ_CONTACTS,
-        Manifest.permission.RECORD_AUDIO,
-        Manifest.permission.ACCESS_FINE_LOCATION,
-    ).apply {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            add(Manifest.permission.BLUETOOTH_CONNECT)
-            add(Manifest.permission.BLUETOOTH_SCAN)
-            add(Manifest.permission.BLUETOOTH_ADVERTISE)
-        }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            add(Manifest.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE)
-        }
-    }.toTypedArray()
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { refreshSetupState() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        if (allPermissionsGranted()) {
-            startButtonService()
-        } else {
-            requestPermissionsIfNeeded()
-        }
-
-        // "Call someone" button — manual trigger for testing
         binding.btnCall.setOnClickListener {
             startActivity(Intent(this, DialerActivity::class.java))
         }
+        binding.btnTraining.setOnClickListener {
+            startActivity(Intent(this, TrainingActivity::class.java))
+        }
+        binding.btnGrantPermissions.setOnClickListener { requestMissingPermissions() }
+        binding.btnFullScreenSettings.setOnClickListener { openFullScreenIntentSettings() }
+    }
 
-        // Status
-        binding.tvStatus.text = "Granna is running.\nWaiting for button press..."
+    override fun onResume() {
+        super.onResume()
+        registerStatusReceiver()
+        refreshSetupState()
+    }
 
-        val filter = IntentFilter("com.sovereignvoice.granna.STATUS_UPDATE")
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+    override fun onPause() {
+        super.onPause()
+        if (receiverRegistered) {
+            runCatching { unregisterReceiver(statusReceiver) }
+            receiverRegistered = false
+        }
+    }
+
+    private fun registerStatusReceiver() {
+        if (receiverRegistered) return
+        val filter = IntentFilter(ButtonService.ACTION_STATUS_UPDATE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(statusReceiver, filter)
         }
+        receiverRegistered = true
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        unregisterReceiver(statusReceiver)
-    }
+    // ── Setup state ──────────────────────────────────────────────────────────
 
-    private fun allPermissionsGranted(): Boolean {
-        return PERMISSIONS.all {
-            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+    private fun refreshSetupState() {
+        val missing = REQUIRED.filterNot { granted(it) }
+
+        if (missing.isNotEmpty()) {
+            binding.tvStatus.text = getString(R.string.main_permissions_needed)
+            binding.btnGrantPermissions.visibility = View.VISIBLE
+            binding.btnCall.isEnabled = false
+            binding.btnTraining.isEnabled = false
+            return
         }
+
+        binding.btnGrantPermissions.visibility = View.GONE
+        binding.btnCall.isEnabled = true
+        binding.btnTraining.isEnabled = true
+
+        // Ask for the nice-to-haves once the essentials are in place, so the
+        // first thing she sees is not a wall of permission dialogs. Asked at
+        // most once per launch: this runs again when the permission result
+        // arrives, so re-asking on refusal would loop forever.
+        if (!askedOptional) {
+            val missingOptional = OPTIONAL.filterNot { granted(it) }
+            if (missingOptional.isNotEmpty()) {
+                askedOptional = true
+                permissionLauncher.launch(missingOptional.toTypedArray())
+            }
+        }
+
+        binding.btnFullScreenSettings.visibility =
+            if (canUseFullScreenIntent()) View.GONE else View.VISIBLE
+        binding.tvFullScreenHint.visibility = binding.btnFullScreenSettings.visibility
+
+        startButtonService()
+        showContactCount()
+    }
+
+    private fun showContactCount() {
+        binding.tvStatus.text = getString(R.string.main_starting)
+        lifecycleScope.launch {
+            val count = withContext(Dispatchers.IO) { ContactRepository(this@MainActivity).refresh().size }
+            binding.tvStatus.text = buildString {
+                append(getString(R.string.main_ready))
+                append("\n\n")
+                append(getString(R.string.main_contacts_loaded, count))
+            }
+        }
+    }
+
+    private fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestMissingPermissions() {
+        val missing = (REQUIRED + OPTIONAL).filterNot { granted(it) }
+        if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
     }
 
     private fun startButtonService() {
-        val serviceIntent = Intent(this, ButtonService::class.java)
-        ContextCompat.startForegroundService(this, serviceIntent)
-    }
-
-    private fun requestPermissionsIfNeeded() {
-        val missing = PERMISSIONS.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-        }
-        if (missing.isNotEmpty()) {
-            ActivityCompat.requestPermissions(this, missing.toTypedArray(), 1)
+        runCatching {
+            ContextCompat.startForegroundService(this, Intent(this, ButtonService::class.java))
         }
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        val denied = grantResults.indices.filter { grantResults[it] != PackageManager.PERMISSION_GRANTED }
-        if (denied.isEmpty()) {
-            startButtonService()
-        } else {
-            Toast.makeText(this, "Some permissions denied — app may not work fully", Toast.LENGTH_LONG).show()
+    /**
+     * From Android 14, full-screen intents are no longer granted automatically
+     * to apps that are not the default dialer or alarm app. Without it the
+     * button cannot open the dialer on a locked phone, so it is worth checking
+     * and pointing at the right settings page rather than failing quietly.
+     */
+    private fun canUseFullScreenIntent(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+        val manager = getSystemService(NotificationManager::class.java) ?: return true
+        return manager.canUseFullScreenIntent()
+    }
+
+    private fun openFullScreenIntentSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+            data = Uri.fromParts("package", packageName, null)
+        }
+        runCatching { startActivity(intent) }.onFailure {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", packageName, null)
+                }
+            )
         }
     }
 }
