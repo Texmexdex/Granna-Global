@@ -1,89 +1,117 @@
-<?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<?xml version="1.0" encoding="utf-8"?><!--
+  Her screen. One big green button and nothing else she can hit by mistake.
+
+  The teaching screen used to sit directly under the call button, which is the
+  worst possible place for it: a tremor overshooting the call button lands on
+  it, and she ends up somewhere confusing with no idea how she got there. It is
+  now a dim cog in the corner, far from the button and away from where a hand
+  travelling toward the centre of the screen would land — and it needs a long
+  press, so a brush or an unsteady tap cannot open it.
+
+  The permission buttons are allowed to appear here because they disappear
+  permanently once granted.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000"
-    android:fillViewport="true">
+    android:background="#000000">
 
-    <LinearLayout
+    <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:gravity="center"
-        android:padding="24dp">
+        android:layout_height="match_parent"
+        android:fillViewport="true">
 
-        <TextView
-            android:id="@+id/tvTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/main_title"
-            android:textSize="48sp"
-            android:textColor="#FFFFFF"
-            android:textStyle="bold"
-            android:layout_marginBottom="20dp" />
-
-        <TextView
-            android:id="@+id/tvStatus"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/main_starting"
-            android:textSize="22sp"
-            android:textColor="#AAAAAA"
+            android:orientation="vertical"
             android:gravity="center"
-            android:layout_marginBottom="32dp" />
+            android:paddingStart="24dp"
+            android:paddingEnd="24dp"
+            android:paddingTop="72dp"
+            android:paddingBottom="24dp">
 
-        <Button
-            android:id="@+id/btnCall"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/primary_button_height"
-            android:text="@string/main_make_a_call"
-            android:textSize="28sp"
-            android:textStyle="bold"
-            android:textColor="#000000"
-            android:backgroundTint="#00CC44"
-            android:layout_marginBottom="16dp" />
+            <TextView
+                android:id="@+id/tvTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/main_title"
+                android:textSize="48sp"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:layout_marginBottom="20dp" />
 
-        <Button
-            android:id="@+id/btnTraining"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/secondary_button_height"
-            android:text="@string/main_practice"
-            android:textSize="20sp"
-            android:textColor="#FFFFFF"
-            android:backgroundTint="#333333"
-            android:layout_marginBottom="24dp" />
+            <TextView
+                android:id="@+id/tvStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/main_starting"
+                android:textSize="22sp"
+                android:textColor="#AAAAAA"
+                android:gravity="center"
+                android:layout_marginBottom="40dp" />
 
-        <Button
-            android:id="@+id/btnGrantPermissions"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/secondary_button_height"
-            android:text="@string/main_grant_permissions"
-            android:textSize="20sp"
-            android:textColor="#000000"
-            android:backgroundTint="#FFAA00"
-            android:visibility="gone"
-            android:layout_marginBottom="16dp" />
+            <Button
+                android:id="@+id/btnCall"
+                android:layout_width="match_parent"
+                android:layout_height="160dp"
+                android:text="@string/main_make_a_call"
+                android:textSize="34sp"
+                android:textStyle="bold"
+                android:textColor="#000000"
+                android:backgroundTint="#00CC44" />
 
-        <TextView
-            android:id="@+id/tvFullScreenHint"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/main_fullscreen_needed"
-            android:textSize="16sp"
-            android:textColor="#FFAA00"
-            android:gravity="center"
-            android:visibility="gone"
-            android:layout_marginBottom="8dp" />
+            <!-- Setup only. Both of these vanish for good once handled. -->
+            <Button
+                android:id="@+id/btnGrantPermissions"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/secondary_button_height"
+                android:text="@string/main_grant_permissions"
+                android:textSize="20sp"
+                android:textColor="#000000"
+                android:backgroundTint="#FFAA00"
+                android:visibility="gone"
+                android:layout_marginTop="32dp" />
 
-        <Button
-            android:id="@+id/btnFullScreenSettings"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/secondary_button_height"
-            android:text="@string/main_open_settings"
-            android:textSize="18sp"
-            android:textColor="#000000"
-            android:backgroundTint="#FFAA00"
-            android:visibility="gone" />
+            <TextView
+                android:id="@+id/tvFullScreenHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/main_fullscreen_needed"
+                android:textSize="16sp"
+                android:textColor="#FFAA00"
+                android:gravity="center"
+                android:visibility="gone"
+                android:layout_marginTop="32dp"
+                android:layout_marginBottom="8dp" />
 
-    </LinearLayout>
-</ScrollView>
+            <Button
+                android:id="@+id/btnFullScreenSettings"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/secondary_button_height"
+                android:text="@string/main_open_settings"
+                android:textSize="18sp"
+                android:textColor="#000000"
+                android:backgroundTint="#FFAA00"
+                android:visibility="gone" />
+
+        </LinearLayout>
+    </ScrollView>
+
+    <!--
+      Out of the way on purpose: small, dim, hard against the corner, and
+      long-press only.
+    -->
+    <ImageButton
+        android:id="@+id/btnSettings"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="8dp"
+        android:src="@drawable/ic_settings"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:scaleType="centerInside"
+        android:contentDescription="@string/main_settings_description" />
+
+</FrameLayout>

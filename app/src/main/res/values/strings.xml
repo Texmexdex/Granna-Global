@@ -15,6 +15,8 @@
     <string name="main_title">Granna</string>
     <string name="main_make_a_call">MAKE A CALL</string>
     <string name="main_practice">PRACTISE AND TEACH</string>
+    <string name="main_settings_description">Setup</string>
+    <string name="main_settings_hint">Press and hold to open setup</string>
     <string name="main_ready">Ready.\nPress the button any time.</string>
     <string name="main_starting">Starting up…</string>
     <string name="main_permissions_needed">A few permissions are needed before this can work.</string>

@@ -11,7 +11,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import android.view.View
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -87,9 +89,20 @@ class MainActivity : AppCompatActivity() {
         binding.btnCall.setOnClickListener {
             startActivity(Intent(this, DialerActivity::class.java))
         }
-        binding.btnTraining.setOnClickListener {
+
+        // Long press only. The teaching screen previously sat directly beneath
+        // the call button, where a tremor overshooting the target would open it
+        // and leave her somewhere she did not ask to be. Requiring a sustained
+        // press means a brush or an unsteady tap cannot get in.
+        binding.btnSettings.setOnLongClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             startActivity(Intent(this, TrainingActivity::class.java))
+            true
         }
+        binding.btnSettings.setOnClickListener {
+            Toast.makeText(this, R.string.main_settings_hint, Toast.LENGTH_SHORT).show()
+        }
+
         binding.btnGrantPermissions.setOnClickListener { requestMissingPermissions() }
         binding.btnFullScreenSettings.setOnClickListener { openFullScreenIntentSettings() }
     }
@@ -129,13 +142,11 @@ class MainActivity : AppCompatActivity() {
             binding.tvStatus.text = getString(R.string.main_permissions_needed)
             binding.btnGrantPermissions.visibility = View.VISIBLE
             binding.btnCall.isEnabled = false
-            binding.btnTraining.isEnabled = false
             return
         }
 
         binding.btnGrantPermissions.visibility = View.GONE
         binding.btnCall.isEnabled = true
-        binding.btnTraining.isEnabled = true
 
         // Ask for the nice-to-haves once the essentials are in place, so the
         // first thing she sees is not a wall of permission dialogs. Asked at
