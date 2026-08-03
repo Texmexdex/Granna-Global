@@ -96,7 +96,7 @@ The microphone now opens first, behind a short tone, and the spoken question onl
 Two parts that talk over Bluetooth Low Energy — by broadcasting, not by connecting.
 
 ### The Button (ESP32)
-A Seeed XIAO ESP32-S3 inside a 3D-printed sunflower on a spring. Pressing it closes a contact, which physically applies power. The firmware wakes, broadcasts one advertisement saying a press happened, waits to be acknowledged, and switches itself back off — about a second and a half, start to finish. There is no main loop.
+An Aitrip ESP32-S3 SuperMini inside a 3D-printed sunflower on a spring. Pressing it closes a contact, which physically applies power. The firmware wakes, broadcasts one advertisement saying a press happened, waits to be acknowledged, and switches itself back off — about a second and a half, start to finish. There is no main loop.
 
 It used to be a BLE *client*: scan for the phone, connect, discover services, write a characteristic. Four round trips before anything happened, taking two to six seconds from cold, over a link Android is free to tear down whenever it wants to save power. That is why it stopped working. A press is one bit travelling one way and does not need a connection.
 
@@ -144,10 +144,11 @@ esp32_firmware/WIRING.md         # Circuit, parts, battery life, flashing
 
 | Part | Details |
 |------|---------|
-| Microcontroller | Seeed XIAO ESP32-S3 |
-| Button pin | GPIO 2 (pad D1) — deep-sleep build only |
-| Power hold pin | GPIO 4 (pad D3) — latch build only |
-| LED pin | GPIO 21 (onboard, lights when driven **low**) |
+| Microcontroller | Aitrip ESP32-S3 SuperMini (4MB flash, no PSRAM) |
+| Build target | `esp32:esp32:esp32s3` — **not** `XIAO_ESP32S3`, which assumes 8MB + PSRAM |
+| Button pin | GPIO 13 — deep-sleep build only |
+| Power hold pin | GPIO 12 — latch build only |
+| LED pin | GPIO 48 — onboard **WS2812** RGB, needs `rgbLedWrite()`, not `digitalWrite()` |
 | BLE role | Broadcaster. It never connects to anything. |
 
 Full wiring, the soft-latch power circuit, the bill of materials and the

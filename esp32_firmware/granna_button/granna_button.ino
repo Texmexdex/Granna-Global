@@ -1,6 +1,6 @@
 /**
- * Granna Button — Seeed XIAO ESP32-S3
- * ===================================
+ * Granna Button — Aitrip ESP32-S3 SuperMini
+ * =========================================
  *
  * The sunflower on her table. Press it, her phone opens the voice dialer.
  *
@@ -35,24 +35,28 @@
  *   t≈600ms   advertising starts, repeating every 20ms
  *   t≈750ms   the phone hears it and opens the dialer
  *   t≈850ms   the phone broadcasts an acknowledgement
- *   t≈900ms   we see the acknowledgement, blink twice, and cut our own power
+ *   t≈900ms   we see the acknowledgement, flash green, and cut our own power
  *
- * If no acknowledgement arrives it keeps shouting for ACK_TIMEOUT_MS, blinks
- * slowly three times so she can see it did not get through, and shuts down
- * anyway. She is never left looking at a dead sunflower wondering.
+ * If no acknowledgement arrives it keeps shouting for ACK_TIMEOUT_MS, flashes
+ * red three times so she can see it did not get through, and shuts down anyway.
+ * She is never left looking at a dead sunflower wondering.
  *
  * ── Build settings ─────────────────────────────────────────────────────────
  *
- *   Board:  "XIAO_ESP32S3" (Seeed esp32 board package)
- *   Core:   ESP32 Arduino core 3.x, Bluedroid (the default)
+ *   Board:  "ESP32S3 Dev Module"  (esp32:esp32:esp32s3)
+ *   Flash:  4MB, PSRAM disabled   — both are the defaults for that board
+ *   Core:   ESP32 Arduino core 3.x
  *
- * Written against core 3.3.8. Core 2.x will not compile this: the advertising
- * and scan payload types changed from std::string to Arduino String, which is
- * why the raw byte helpers below exist rather than the convenience setters.
+ *   arduino-cli compile --fqbn esp32:esp32:esp32s3 esp32_firmware/granna_button
  *
- * If you are on the older Aitrip devkit rather than the XIAO, change the pin
- * block — the Aitrip's LED is GPIO 48 and is active HIGH, and its button was
- * wired to GPIO 13, which the XIAO does not bring out at all.
+ * Do NOT build this as XIAO_ESP32S3. That variant assumes 8MB of flash and
+ * 8MB of PSRAM; this board has 4MB and none, and the partition table would be
+ * wrong. The chip reports it: `esptool flash_id` says 4MB here.
+ *
+ * Written against core 3.3.8, which builds NimBLE on the S3 rather than
+ * Bluedroid. Core 2.x will not compile this — the advertising and scan payload
+ * types changed from std::string to Arduino String, which is why the raw byte
+ * helpers below exist rather than the convenience setters.
  */
 
 #include <BLEDevice.h>
@@ -65,13 +69,31 @@
 
 // ── Hardware ────────────────────────────────────────────────────────────────
 //
+// Aitrip ESP32-S3 SuperMini: 4MB flash, no PSRAM, native USB.
+//
 // Pins must be RTC-capable (GPIO 0-21 on the S3) to wake the chip or hold their
-// state while it sleeps. GPIO 3 is a strapping pin — don't use it.
+// state while it sleeps. GPIO 0, 3, 45 and 46 are strapping pins — don't.
 
-#define BUTTON_PIN      GPIO_NUM_2   // XIAO pad D1. Latch build: not connected.
-#define HOLD_PIN        GPIO_NUM_4   // XIAO pad D3. Holds the power latch closed.
-#define LED_PIN         21           // Onboard orange LED
-#define LED_ACTIVE_LOW  1            // The XIAO's onboard LED sinks to light
+#define BUTTON_PIN      GPIO_NUM_13  // Where the sunflower is already wired.
+#define HOLD_PIN        GPIO_NUM_12  // Holds the power latch closed (latch build).
+
+// The SuperMini's onboard LED is a single addressable WS2812, not a plain one,
+// so digitalWrite() does nothing useful with it — it needs a data protocol. The
+// core provides rgbLedWrite() for exactly this, no library needed.
+//
+// It being colour is a real gain rather than a nuisance: green and red mean
+// something to her across a room in a way that counting blinks never will.
+//
+// Set LED_IS_RGB to 0 and point LED_PIN at an ordinary LED if you fit an
+// external one inside the sunflower, which you will want to — the onboard one
+// is invisible once the print is closed up.
+#define LED_PIN         48
+#define LED_IS_RGB      1
+#define LED_ACTIVE_LOW  0   // plain LEDs only; ignored when LED_IS_RGB is 1
+
+// WS2812s are painfully bright at full scale. This is enough to read at arm's
+// length without being unpleasant to sit next to.
+#define LED_BRIGHTNESS  40
 
 // Which of the two builds in WIRING.md you have made.
 //
@@ -135,19 +157,33 @@ static uint8_t pressCounter = 1;
 // The only feedback she gets. It has to mean something at a glance, from across
 // a room, without her glasses.
 
-static inline void led(bool on) {
+/** Colours, scaled to LED_BRIGHTNESS. Ignored on a plain single-colour LED. */
+enum Colour : uint8_t { OFF, WAKING, GOOD, BAD };
+
+static void led(Colour c) {
+#if LED_IS_RGB
+  const uint8_t b = LED_BRIGHTNESS;
+  switch (c) {
+    case OFF:    rgbLedWrite(LED_PIN, 0, 0, 0); break;
+    case WAKING: rgbLedWrite(LED_PIN, b, b, b); break;  // white: awake, working
+    case GOOD:   rgbLedWrite(LED_PIN, 0, b, 0); break;  // green: the phone has it
+    case BAD:    rgbLedWrite(LED_PIN, b, 0, 0); break;  // red: it didn't get through
+  }
+#else
+  const bool on = (c != OFF);
 #if LED_ACTIVE_LOW
   digitalWrite(LED_PIN, on ? LOW : HIGH);
 #else
   digitalWrite(LED_PIN, on ? HIGH : LOW);
 #endif
+#endif
 }
 
-static void blink(int times, int onMs, int offMs) {
+static void blink(Colour c, int times, int onMs, int offMs) {
   for (int i = 0; i < times; i++) {
-    led(true);
+    led(c);
     delay(onMs);
-    led(false);
+    led(OFF);
     delay(offMs);
   }
 }
@@ -281,7 +317,7 @@ static void stopBroadcasting() {
  */
 static void shutDown() {
   stopBroadcasting();
-  led(false);
+  led(OFF);
 
 #if USE_HOLD_PIN
   // Let go of the latch. The gate resistor pulls the MOSFET off and keeps it
@@ -332,8 +368,10 @@ void setup() {
   digitalWrite(HOLD_PIN, HIGH);
 #endif
 
+#if !LED_IS_RGB
   pinMode(LED_PIN, OUTPUT);
-  led(true);  // "I'm awake" — lit within about 200ms of her pressing it
+#endif
+  led(WAKING);  // "I'm awake" — lit within about 200ms of her pressing it
 
 #if !USE_HOLD_PIN
   pinMode(BUTTON_PIN, INPUT_PULLUP);
@@ -377,14 +415,14 @@ void setup() {
   stopBroadcasting();  // delivered; stop spending power on it
 
   if (gotAck) {
-    blink(2, 90, 90);  // two quick blinks: the phone has it, she can talk
+    blink(GOOD, 2, 90, 90);  // green, twice: the phone has it, she can talk
   } else {
     LOG("No acknowledgement.");
-    blink(3, 400, 250);  // three slow blinks: out of range, or the phone is off
+    blink(BAD, 3, 400, 250);  // red, slowly: out of range, or the phone is off
   }
 #else
   delay(BLIND_BROADCAST_MS);
-  blink(2, 90, 90);
+  blink(GOOD, 2, 90, 90);
 #endif
 
   shutDown();

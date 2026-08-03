@@ -1,6 +1,12 @@
 # The sunflower button — wiring and power
 
-For the Seeed **XIAO ESP32-S3**. Firmware: `granna_button/granna_button.ino`.
+For the **Aitrip ESP32-S3 SuperMini** (ESP32-S3, 4MB flash, no PSRAM, native
+USB). Firmware: `granna_button/granna_button.ino`.
+
+If you are ever unsure which board is in front of you, ask the chip:
+`esptool --port COM<n> --no-stub flash_id`. A SuperMini reports 4MB. A XIAO
+ESP32-S3 reports 8MB and has 8MB of PSRAM as well — they are not
+interchangeable build targets.
 
 There are two builds. **Try Build A first** — it needs no parts you don't already
 have, and it very likely lasts long enough. Build B is there because you asked
@@ -9,18 +15,23 @@ soldering to turn months of battery life into years of it.
 
 ---
 
-## Pin map (XIAO ESP32-S3)
+## Pin map
 
-| Sketch name  | Pad | GPIO | Used in  |
-|--------------|-----|------|----------|
-| `BUTTON_PIN` | D1  | 2    | Build A  |
-| `HOLD_PIN`   | D3  | 4    | Build B  |
-| `LED_PIN`    | —   | 21   | both (onboard orange LED, lights when driven **low**) |
+| Sketch name  | GPIO | Used in  |
+|--------------|------|----------|
+| `BUTTON_PIN` | 13   | Build A (the sunflower's existing wiring) |
+| `HOLD_PIN`   | 12   | Build B  |
+| `LED_PIN`    | 48   | both — onboard **WS2812** addressable RGB |
 
-Don't move these onto GPIO 3, 45 or 46 — they are strapping pins and the board
-may refuse to boot. GPIO 13, which the old firmware used for the button, is not
-brought out on the XIAO at all; that pin number came from the older Aitrip
-devkit and would never have worked on this board.
+Don't move these onto GPIO 0, 3, 45 or 46 — they are strapping pins and the
+board may refuse to boot. Both pins here are below GPIO 21, which is what makes
+them RTC-capable and therefore able to wake the chip or hold a level in sleep.
+
+**The onboard LED is addressable, not a plain LED.** `digitalWrite()` does
+nothing sensible with it; it needs a one-wire data protocol, which the core
+provides as `rgbLedWrite()`. That is why the old firmware's LED code never
+showed anything. It also means the feedback can be coloured, which is worth far
+more to her than counting blinks.
 
 ---
 
@@ -35,20 +46,20 @@ Set in the sketch:
 Wiring is just the switch:
 
 ```
-  sunflower contact  ──────  D1 (GPIO 2)
+  sunflower contact  ──────  GPIO 13
   sunflower contact  ──────  GND
 ```
 
 No resistor needed — the firmware enables the ESP32's internal pull-up, so the
 pin sits high and the sunflower pulls it to ground.
 
-Battery: a 1S LiPo on the **BAT+ / BAT−** pads underneath. Charging over USB-C
-keeps working normally.
+Power it from 3×AAA (4.5V) into the **5V** pin, or a 1S LiPo into the same pin —
+the onboard regulator is happy from about 3.4V up.
 
-Between presses the board sits in deep sleep. Seeed quote about **14µA** for a
-bare XIAO ESP32-S3; in practice people measure anywhere from that up to around
-100µA depending on the board revision and what else is attached. On a 500mAh
-cell that is somewhere between **seven months and four years** on a charge.
+Between presses the board sits in deep sleep. An ESP32-S3 on its own is around
+10µA there, but on a board like this the regulator and USB bridge dominate and
+the realistic figure is more like **50-200µA**. On 3×AAA — roughly 1000mAh —
+that is somewhere between **seven months and two years**.
 
 That is very probably fine, and it is why this is the one to try first.
 
@@ -97,7 +108,7 @@ Two named junctions: **G** (Q1's gate) and **A** (the switch node).
 
 ```
   Q1 source ............. BATT+
-  Q1 drain .............. XIAO 5V pin
+  Q1 drain .............. board 5V pin
   Q1 gate ............... G
 
   R1 .................... G  to  BATT+
@@ -109,10 +120,10 @@ Two named junctions: **G** (Q1's gate) and **A** (the switch node).
   Q2 collector .......... A
   Q2 emitter ............ GND
   Q2 base ............... B
-  R3 .................... B  to  XIAO D3 (GPIO 4)
+  R3 .................... B  to  GPIO 12
   R4 .................... B  to  GND
 
-  BATT− ................. GND, and GND to a XIAO GND pad
+  BATT− ................. GND, and GND to a board GND pin
 ```
 
 ### What each state does
@@ -126,7 +137,7 @@ Two named junctions: **G** (Q1's gate) and **A** (the switch node).
 
 ### Two details worth not changing
 
-**R4 exists because GPIO 4 floats during boot.** For the first fraction of a
+**R4 exists because GPIO 12 floats during boot.** For the first fraction of a
 second after power arrives, before the firmware runs, that pin is an input and
 its level is undefined. R4 pins Q2's base to ground so a floating pin can't
 switch the latch at random.
@@ -146,13 +157,18 @@ to match.
 
 ### Battery
 
-Feed the latch from a 1S LiPo into the **5V pin** (the XIAO's regulator is happy
-from about 3.4V up), or from 3×AAA.
+Feed the latch from 3×AAA (4.5V) or a 1S LiPo into the **5V** pin.
 
-Note that with the latch in the battery line, **USB charging through the BAT
-pads will not work** unless the latch happens to be closed. If you want charging
-to keep working, wire the charger to the battery ahead of Q1 rather than behind
-it.
+**Do not use a coin cell.** A CR2032 has on the order of 200Ω of internal
+resistance, and the ESP32-S3 pulls 100-300mA in bursts while the radio is
+transmitting. The cell's voltage collapses under that and the board browns out
+and reboots — intermittently, which is the worst way for it to fail. If you need
+something small enough to sit inside the sunflower, use a small LiPo pouch
+instead: a 401230 is about 12×30×4mm, holds 100-150mAh, and delivers the current
+without complaint. On the figures below that is still well over a year of use.
+
+If you fit a LiPo, put any charging circuit on the battery side of Q1 rather than
+the load side, or charging will only work while the latch happens to be closed.
 
 Energy per press is roughly 0.03mAh — about a second and a half of radio and
 CPU. Twenty presses a day is 0.6mAh a day, so a 500mAh cell holds **over two
@@ -165,40 +181,55 @@ month, will decide when it needs charging, not her use of it.
 
 | Light | Meaning |
 |---|---|
-| On, steady | Awake, calling the phone |
-| Two quick blinks | The phone has it. She can talk. |
-| Three slow blinks | It didn't get through — out of range, phone off, or the app has been stopped |
+| White, steady | Awake, calling the phone |
+| **Green**, twice | The phone has it. She can talk. |
+| **Red**, three times slowly | It didn't get through — out of range, phone off, or the app has been stopped |
 | Nothing at all | Flat battery, or the switch isn't making contact |
 
-The onboard LED is likely invisible inside the 3D-printed sunflower. If you want
-her to actually see this, run an external LED (with a ~330Ω resistor to GND) off
-a spare pad and point `LED_PIN` at it — D5 (GPIO 6) is free in both builds. The
-three-slow-blinks case is the one worth being able to see: it is the difference
-between "she pressed it wrong" and "the phone is in the other room".
+The onboard LED is invisible once the printed sunflower is closed up. If you
+want her to actually see this — the red case especially, which is the difference
+between "she said it wrong" and "the phone is in the other room" — bring it out.
+
+Two options: run the WS2812's data line to an external addressable LED and keep
+the colours, or fit an ordinary LED (with a ~330Ω resistor to GND) on a free pin,
+point `LED_PIN` at it and set `LED_IS_RGB 0`. The second loses green-versus-red
+and falls back to counting flashes.
 
 ---
 
 ## Flashing
 
-Plug the XIAO in over USB-C and:
+Plug the board in over USB-C and:
 
 ```
-arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3 esp32_firmware/granna_button
-arduino-cli upload  --fqbn esp32:esp32:XIAO_ESP32S3 -p COM<n> esp32_firmware/granna_button
+arduino-cli compile --fqbn esp32:esp32:esp32s3 esp32_firmware/granna_button
+arduino-cli upload  --fqbn esp32:esp32:esp32s3 -p COM<n> esp32_firmware/granna_button
 ```
 
-Or open `granna_button.ino` in the Arduino IDE, select **XIAO_ESP32S3**, and
-upload. Needs the **esp32 board package 3.x** (3.3.8 is what this was written and
-compiled against). It will not build on 2.x — the BLE library changed its payload
-types between the two.
+Or open `granna_button.ino` in the Arduino IDE, select **ESP32S3 Dev Module**,
+and upload. That board's defaults — 4MB flash, PSRAM disabled — are already
+correct for this one.
+
+**Do not build it as XIAO_ESP32S3.** That variant assumes 8MB of flash and 8MB
+of PSRAM, neither of which this board has, so the partition table is wrong.
+
+Needs the **esp32 board package 3.x** (3.3.8 is what this was written and
+compiled against). It will not build on 2.x — the BLE library changed its
+payload types between the two.
 
 If the board doesn't appear as a serial port, hold **BOOT** while plugging it in.
 
 ### Debugging
 
-Set `#define DEBUG_SERIAL 1` and open the serial monitor at 115200. That adds
-about 1.5 seconds to every press, so turn it back off afterwards — it is the
-single biggest avoidable delay in the whole path.
+Set `#define DEBUG_SERIAL 1`, build with `CDCOnBoot=cdc` so the native USB shows
+up as a serial port, and open the monitor at 115200:
+
+```
+arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc esp32_firmware/granna_button
+```
+
+That adds about 1.5 seconds to every press, so turn it back off afterwards — it
+is the single biggest avoidable delay in the whole path.
 
 If the acknowledgement ever misbehaves, `#define WAIT_FOR_ACK 0` makes the button
 broadcast blindly for a fixed 2.5 seconds and shut down without waiting to be
