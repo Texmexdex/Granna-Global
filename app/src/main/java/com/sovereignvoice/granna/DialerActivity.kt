@@ -30,11 +30,13 @@ import com.sovereignvoice.granna.match.MatchTarget
 import com.sovereignvoice.granna.match.NameMatcher
 import com.sovereignvoice.granna.match.TextNormalizer
 import com.sovereignvoice.granna.scan.ScanController
+import com.sovereignvoice.granna.speech.Earcon
 import com.sovereignvoice.granna.speech.Prompts
 import com.sovereignvoice.granna.speech.VoiceInput
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * The voice dialer, rewritten as an explicit state machine.
@@ -78,6 +80,18 @@ class DialerActivity : AppCompatActivity() {
 
         /** Pause after the call is placed, so she sees who is being rung. */
         const val DIAL_DISMISS_MS = 2500L
+
+        /**
+         * How long to listen in silence before asking the question out loud.
+         *
+         * This is the heart of the change. The dialer used to speak first and
+         * listen afterwards, so a name said promptly — the natural response to
+         * a screen lighting up — landed while the microphone was still shut and
+         * was lost completely. Two seconds is long enough that anyone who does
+         * wait to be asked is asked, and short enough that the wait never feels
+         * like nothing is happening.
+         */
+        const val GRACE_BEFORE_PROMPT_MS = 2000L
     }
 
     private enum class Stage { LOADING, ASK_NAME, CONFIRM, DISAMBIGUATE, SCAN, DIALING, FINISHED }
@@ -88,6 +102,16 @@ class DialerActivity : AppCompatActivity() {
     private lateinit var repository: ContactRepository
     private lateinit var aliasStore: AliasStore
     private lateinit var scanner: ScanController
+    private lateinit var earcon: Earcon
+
+    /**
+     * Contacts, loaded in the background while she is already being listened to.
+     *
+     * Reading the whole address book takes a few hundred milliseconds, and the
+     * dialer used to wait for it before doing anything at all. Nothing about
+     * hearing her needs the list — only matching does — so it loads alongside.
+     */
+    private lateinit var contactsJob: Deferred<List<MatchTarget>>
 
     private val matcher = NameMatcher()
     private val handler = Handler(Looper.getMainLooper())
@@ -112,6 +136,24 @@ class DialerActivity : AppCompatActivity() {
     /** True between onResume and onPause; nothing speaks or listens outside it. */
     private var foreground = false
 
+    /** Set as soon as the recogniser reports any sign of her voice this turn. */
+    private var heardHerStart = false
+
+    /** True once the spoken question has been asked for the current attempt. */
+    private var questionAsked = false
+
+    /**
+     * Whether the flow has been started at all.
+     *
+     * The first turn is begun from onResume rather than onCreate, because
+     * onResume also has to re-enter the current stage after an interruption,
+     * and doing both would immediately replace the turn just started.
+     */
+    private var started = false
+
+    /** Set by a second button press; consumed by the onResume that follows. */
+    private var restartOnResume = false
+
     // ── Lifecycle ────────────────────────────────────────────────────────────
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -126,18 +168,39 @@ class DialerActivity : AppCompatActivity() {
         voice = VoiceInput(this)
         prompts = Prompts(this)
         scanner = ScanController(prompts, scanCallbacks)
+        earcon = Earcon()
 
         binding.btnCancel.setOnClickListener { finishCleanly() }
 
-        loadContacts()
+        // Kicked off, not waited for. She is listened to while this runs.
+        contactsJob = lifecycleScope.async(Dispatchers.IO) {
+            runCatching { repository.refresh() }
+                .onFailure { Log.e(TAG, "Could not load contacts", it) }
+                .getOrDefault(emptyList())
+        }
+    }
+
+    /**
+     * The contact list, waited for only at the point something actually needs
+     * it — by which time it has almost always finished loading already.
+     */
+    private suspend fun contacts(): List<MatchTarget> {
+        if (contacts.isEmpty()) {
+            contacts = contactsJob.await()
+            Log.i(TAG, "Loaded ${contacts.size} contacts")
+        }
+        return contacts
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         // A second press of the button while the dialer is already open should
         // start over rather than be swallowed, which is what happened before.
+        //
+        // Only recorded here, not acted on: onResume always follows, and it
+        // would re-enter the current stage on top of anything started now.
         setIntent(intent)
-        if (stage != Stage.DIALING) restart()
+        restartOnResume = true
     }
 
     override fun onResume() {
@@ -145,9 +208,26 @@ class DialerActivity : AppCompatActivity() {
         foreground = true
         isShowing = true
         registerButtonReceiver()
-        // Re-enter whatever stage we were in. This is the fix for the flow
-        // dying permanently after any interruption.
-        resumeStage()
+
+        when {
+            // First time through. She pressed the button to get here, so the
+            // microphone opens before anything is said to her.
+            !started -> {
+                started = true
+                askForName(listenFirst = true)
+            }
+
+            // She pressed it again. Same reasoning: start over, listening.
+            restartOnResume -> {
+                restartOnResume = false
+                if (stage != Stage.DIALING) restart() else resumeStage()
+            }
+
+            // Coming back from an interruption. Re-enter whatever stage we were
+            // in — this is the fix for the flow dying permanently after any
+            // notification took the screen.
+            else -> resumeStage()
+        }
     }
 
     override fun onPause() {
@@ -169,6 +249,7 @@ class DialerActivity : AppCompatActivity() {
         scanner.stop()
         voice.release()
         prompts.release()
+        earcon.release()
     }
 
     private fun showOverLockScreen() {
@@ -241,57 +322,53 @@ class DialerActivity : AppCompatActivity() {
         }
     }
 
-    // ── Contact loading ──────────────────────────────────────────────────────
-
-    private fun loadContacts() {
-        stage = Stage.LOADING
-        binding.tvInstruction.text = getString(R.string.dialer_getting_ready)
-        binding.tvStatus.text = ""
-
-        lifecycleScope.launch {
-            val loaded = withContext(Dispatchers.IO) { repository.refresh() }
-            contacts = loaded
-            Log.i(TAG, "Loaded ${loaded.size} contacts")
-
-            if (loaded.isEmpty()) {
-                // Nothing to call. Say so plainly rather than looping forever.
-                stage = Stage.FINISHED
-                binding.tvInstruction.text = getString(R.string.dialer_no_contacts)
-                binding.btnCancel.visibility = View.VISIBLE
-                say(Prompts.Part.Spoken(getString(R.string.speech_no_contacts))) {}
-                return@launch
-            }
-            askForName(firstTime = true)
-        }
-    }
-
     // ── Stage: ask who to call ───────────────────────────────────────────────
 
-    private fun askForName(firstTime: Boolean) {
+    /**
+     * Opens the microphone, and only asks the question if she doesn't speak.
+     *
+     * [listenFirst] is true whenever she has just done something deliberate to
+     * get here — pressed the sunflower, or pressed it again to start over. In
+     * that case she is already mid-thought about who she wants, and being
+     * talked at for two seconds first is exactly what used to lose the name.
+     *
+     * It is false when the dialer is finding its own way back to this point:
+     * after a "no", or after an interruption. There she has not just chosen to
+     * speak, so she is asked properly.
+     */
+    private fun askForName(listenFirst: Boolean) {
         stage = Stage.ASK_NAME
         pendingContact = null
         choices = emptyList()
         confirmAttempts = 0
+        questionAsked = !listenFirst
 
         resetUi()
+        // On screen straight away, whether or not it is about to be spoken.
         binding.tvInstruction.text = getString(R.string.dialer_who_to_call)
 
-        val part = if (firstTime) {
-            Prompts.Part.Recorded(R.raw.who_to_call, getString(R.string.speech_who_to_call))
+        if (listenFirst) {
+            earcon.ready()
+            binding.tvStatus.text = getString(R.string.dialer_listening)
+            // Let the tone finish before opening the microphone, or the
+            // recogniser hears it, decides she has started, and the spoken
+            // question never arrives.
+            handler.postDelayed({ startListeningForName(withGrace = true) }, Earcon.TAIL_MS)
         } else {
-            Prompts.Part.Spoken(getString(R.string.speech_who_else))
+            say(Prompts.Part.Spoken(getString(R.string.speech_who_else))) {
+                startListeningForName(withGrace = false)
+            }
         }
-
-        say(part) { startListeningForName() }
     }
 
-    private fun startListeningForName() {
+    private fun startListeningForName(withGrace: Boolean) {
         if (!foreground) return
         if (!hasMicPermission()) {
             softFailure(getString(R.string.dialer_need_microphone))
             return
         }
 
+        heardHerStart = false
         binding.tvStatus.text = getString(R.string.dialer_listening)
         binding.levelMeter.visibility = View.VISIBLE
 
@@ -299,9 +376,32 @@ class DialerActivity : AppCompatActivity() {
             override fun onResult(result: VoiceInput.Result) {
                 binding.levelMeter.visibility = View.INVISIBLE
                 if (!foreground) return
+                handler.removeCallbacks(askOutLoud)
                 handleNameResult(result)
             }
         })
+
+        if (withGrace) handler.postDelayed(askOutLoud, GRACE_BEFORE_PROMPT_MS)
+    }
+
+    /**
+     * She has not started speaking, so ask her properly and listen again.
+     *
+     * The recogniser is cancelled rather than left running, because we are
+     * about to make a noise and it would transcribe our own voice.
+     */
+    private val askOutLoud = Runnable {
+        if (!foreground || stage != Stage.ASK_NAME) return@Runnable
+        if (heardHerStart || questionAsked) return@Runnable
+
+        questionAsked = true
+        voice.cancel()
+        binding.levelMeter.visibility = View.INVISIBLE
+        say(
+            Prompts.Part.Recorded(R.raw.who_to_call, getString(R.string.speech_who_to_call))
+        ) {
+            startListeningForName(withGrace = false)
+        }
     }
 
     private fun handleNameResult(result: VoiceInput.Result) {
@@ -309,7 +409,15 @@ class DialerActivity : AppCompatActivity() {
             is VoiceInput.Result.Heard -> {
                 lastHypotheses = result.hypotheses
                 showHeard(result.hypotheses)
-                evaluate(matcher.rank(result.hypotheses, contacts))
+                lifecycleScope.launch {
+                    val list = contacts()
+                    if (!foreground) return@launch
+                    if (list.isEmpty()) {
+                        noContacts()
+                        return@launch
+                    }
+                    evaluate(matcher.rank(result.hypotheses, list))
+                }
             }
 
             is VoiceInput.Result.Unclear -> {
@@ -330,6 +438,15 @@ class DialerActivity : AppCompatActivity() {
                 beginScanning(getString(R.string.speech_lets_try_list))
             }
         }
+    }
+
+    /** Nothing to call. Say so plainly rather than looping forever. */
+    private fun noContacts() {
+        stage = Stage.FINISHED
+        resetUi()
+        binding.tvInstruction.text = getString(R.string.dialer_no_contacts)
+        binding.btnCancel.visibility = View.VISIBLE
+        say(Prompts.Part.Spoken(getString(R.string.speech_no_contacts))) {}
     }
 
     private fun evaluate(outcome: MatchOutcome) {
@@ -355,9 +472,10 @@ class DialerActivity : AppCompatActivity() {
         if (nameAttempts >= MAX_NAME_ATTEMPTS) {
             beginScanning(getString(R.string.speech_lets_try_list))
         } else {
+            questionAsked = true
             binding.tvStatus.text = getString(R.string.dialer_once_more)
             say(Prompts.Part.Spoken(getString(R.string.speech_say_again))) {
-                startListeningForName()
+                startListeningForName(withGrace = false)
             }
         }
     }
@@ -478,9 +596,11 @@ class DialerActivity : AppCompatActivity() {
 
         when {
             verdicts.any { !it } -> {
-                // She said no. Start over rather than offering the same person.
+                // She said no. Start over rather than offering the same person,
+                // and ask out loud — she has just been told something wrong and
+                // needs to hear that it is asking again.
                 confirmAttempts = 0
-                askForName(firstTime = false)
+                askForName(listenFirst = false)
             }
 
             verdicts.any { it } -> dial(target)
@@ -517,21 +637,31 @@ class DialerActivity : AppCompatActivity() {
         binding.tvInstruction.text = getString(R.string.dialer_press_when_you_hear)
         binding.tvStatus.text = ""
 
-        val candidates = repository.byFamiliarity()
-        if (candidates.isEmpty()) {
-            finishCleanly()
-            return
-        }
+        lifecycleScope.launch {
+            // Awaited rather than read straight off the repository: that getter
+            // loads the whole address book on whichever thread asks, and this
+            // can be reached before the background load has finished.
+            val candidates = byFamiliarity(contacts())
+            if (!foreground || stage != Stage.SCAN) return@launch
+            if (candidates.isEmpty()) {
+                noContacts()
+                return@launch
+            }
 
-        say(
-            listOf(
-                Prompts.Part.Spoken(introduction),
-                Prompts.Part.Spoken(getString(R.string.speech_press_when_you_hear))
-            )
-        ) {
-            if (foreground) scanner.start(candidates)
+            say(
+                listOf(
+                    Prompts.Part.Spoken(introduction),
+                    Prompts.Part.Spoken(getString(R.string.speech_press_when_you_hear))
+                )
+            ) {
+                if (foreground) scanner.start(candidates)
+            }
         }
     }
+
+    /** Most-called first, so the people she rings are read out soonest. */
+    private fun byFamiliarity(list: List<MatchTarget>): List<MatchTarget> =
+        list.sortedWith(compareByDescending<MatchTarget> { it.prior }.thenBy { it.displayName })
 
     private val scanCallbacks = object : ScanController.Callbacks {
         override fun onAnnounce(target: MatchTarget, index: Int, total: Int) {
@@ -549,7 +679,7 @@ class DialerActivity : AppCompatActivity() {
             // Never simply stop. Offer to go round again.
             say(Prompts.Part.Spoken(getString(R.string.speech_start_list_again))) {
                 if (foreground && stage == Stage.SCAN) {
-                    scanner.start(repository.byFamiliarity())
+                    scanner.start(byFamiliarity(contacts))
                 }
             }
         }
@@ -629,11 +759,16 @@ class DialerActivity : AppCompatActivity() {
             binding.levelMeter.progress = scaled.toInt()
         }
 
+        // Both of these mean she has begun. Either one cancels the spoken
+        // question: interrupting her to ask who she wants, while she is part
+        // way through telling us, is the worst thing the dialer could do.
         override fun onSpeechDetected() {
+            heardHerStart = true
             binding.tvStatus.text = getString(R.string.dialer_hearing_you)
         }
 
         override fun onPartial(text: String) {
+            heardHerStart = true
             binding.tvHeard.text = getString(R.string.dialer_heard, text)
         }
     }
@@ -683,14 +818,20 @@ class DialerActivity : AppCompatActivity() {
         binding.tvStatus.text = ""
     }
 
+    /**
+     * Start over. Reached by pressing the sunflower again, which is a
+     * deliberate "let me try that again" — so it listens first, exactly like
+     * the press that opened the dialer in the first place.
+     */
     private fun restart() {
         scanner.stop()
         voice.cancel()
         prompts.stop()
+        handler.removeCallbacks(askOutLoud)
         nameAttempts = 0
         confirmAttempts = 0
         lastHypotheses = emptyList()
-        askForName(firstTime = false)
+        askForName(listenFirst = true)
     }
 
     /**
@@ -721,7 +862,9 @@ class DialerActivity : AppCompatActivity() {
     private fun resumeStage() {
         when (stage) {
             Stage.LOADING, Stage.DIALING, Stage.FINISHED -> {}
-            Stage.ASK_NAME -> askForName(firstTime = false)
+            // Asked out loud: coming back from a notification or a locked
+            // screen, she has no reason to know the dialer is listening again.
+            Stage.ASK_NAME -> askForName(listenFirst = false)
             Stage.CONFIRM -> pendingContact?.let { confirm(it) } ?: restart()
             Stage.DISAMBIGUATE ->
                 if (choices.isNotEmpty()) offerChoices(choices) else restart()

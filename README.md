@@ -65,6 +65,14 @@ The service called `startActivity()` from the background, which Android 10+ bloc
 
 `setup()` had no `pinMode(BUTTON_PIN, INPUT_PULLUP)`, leaving GPIO 13 floating. The disconnect check was also inverted (`!connected && ...` can never fire on a dropped link), so a lost connection was never noticed.
 
+### It asked her a question and then didn't listen to the answer
+
+This one was invisible in the code and obvious in her hands. The dialer spoke *"Who would you like to call?"* — nearly two seconds — and only opened the microphone once it had finished. Add the button's connect-and-write dance in front of it and there were three to five seconds between her pressing the sunflower and anything being able to hear her.
+
+So she answered while the screen lit up, which is the natural thing to do, and the phone heard none of it. Then it asked again. From where she was sitting the thing simply did not work, over and over.
+
+The microphone now opens first, behind a short tone, and the spoken question only follows if she hasn't started talking within two seconds. Anyone who prefers to wait to be asked still gets asked; anyone who answers straight away is finally heard. The contact list loads alongside instead of blocking the start, and the speech engine is kept warm by the background service so the first prompt doesn't pay for its cold start.
+
 ---
 
 ## What's new
@@ -85,15 +93,17 @@ The service called `startActivity()` from the background, which Android 10+ bloc
 
 ## How It Works
 
-Two parts that talk over Bluetooth Low Energy.
+Two parts that talk over Bluetooth Low Energy — by broadcasting, not by connecting.
 
 ### The Button (ESP32)
-An Aitrip ESP32-S3 inside a physical button. It connects to the phone and writes `PRESS` when held. The LED blinks while searching, goes solid when connected, and double-blinks each time a press is sent — so a flat battery looks different from a phone that isn't listening.
+A Seeed XIAO ESP32-S3 inside a 3D-printed sunflower on a spring. Pressing it closes a contact, which physically applies power. The firmware wakes, broadcasts one advertisement saying a press happened, waits to be acknowledged, and switches itself back off — about a second and a half, start to finish. There is no main loop.
 
-It now finds the phone by **service UUID** rather than Bluetooth name, so the app no longer has to rename the phone's Bluetooth adapter system-wide.
+It used to be a BLE *client*: scan for the phone, connect, discover services, write a characteristic. Four round trips before anything happened, taking two to six seconds from cold, over a link Android is free to tear down whenever it wants to save power. That is why it stopped working. A press is one bit travelling one way and does not need a connection.
+
+Because there is no link to hold open, the board can cut its own power between presses — see [`esp32_firmware/WIRING.md`](esp32_firmware/WIRING.md) for the latch circuit and the battery maths.
 
 ### The Android App
-`ButtonService` runs in the foreground waiting for the button. On a press it posts a full-screen-intent notification, which the system uses to launch `DialerActivity` over the lock screen.
+`ButtonService` runs in the foreground with a filtered BLE scan — the matching happens in the Bluetooth chip, not by waking the app for every advertisement in the building. On a press it posts a full-screen-intent notification, which the system uses to launch `DialerActivity` over the lock screen, and broadcasts a short acknowledgement so the button knows it was heard and can stop.
 
 ---
 
@@ -104,7 +114,7 @@ app/src/main/java/com/sovereignvoice/granna/
 ├── MainActivity.kt              # Setup, permissions, service launcher
 ├── DialerActivity.kt            # Voice dialer — explicit state machine
 ├── TrainingActivity.kt          # Teaching and diagnostics screen
-├── ButtonService.kt             # BLE GATT server + full-screen-intent launch
+├── ButtonService.kt             # Filtered BLE scan + full-screen-intent launch
 ├── BootReceiver.kt              # Restarts the service after a reboot
 │
 ├── match/                       # Pure Kotlin, no Android — unit tested
@@ -120,10 +130,12 @@ app/src/main/java/com/sovereignvoice/granna/
 ├── scan/ScanController.kt         # Single-switch scanning
 └── speech/
     ├── VoiceInput.kt            # Hypothesis harvesting, silent retries
+    ├── Earcon.kt                # The "speak now" tone
     └── Prompts.kt               # Audio focus, prompt sequencing
 
 app/src/test/java/.../match/     # 40 tests covering the real failure cases
 esp32_firmware/granna_button/    # ESP32-S3 firmware
+esp32_firmware/WIRING.md         # Circuit, parts, battery life, flashing
 ```
 
 ---
@@ -132,16 +144,29 @@ esp32_firmware/granna_button/    # ESP32-S3 firmware
 
 | Part | Details |
 |------|---------|
-| Microcontroller | Aitrip ESP32-S3 DevKit |
-| Button pin | GPIO 13 (internal pull-up, active LOW) |
-| LED pin | GPIO 48 (onboard, status indicator) |
-| BLE role | Client — scans for and connects to the Android app |
+| Microcontroller | Seeed XIAO ESP32-S3 |
+| Button pin | GPIO 2 (pad D1) — deep-sleep build only |
+| Power hold pin | GPIO 4 (pad D3) — latch build only |
+| LED pin | GPIO 21 (onboard, lights when driven **low**) |
+| BLE role | Broadcaster. It never connects to anything. |
 
-**Wiring:** One side of the button to GPIO 13, the other to GND.
+Full wiring, the soft-latch power circuit, the bill of materials and the
+flashing instructions are in [`esp32_firmware/WIRING.md`](esp32_firmware/WIRING.md).
 
-**BLE UUIDs** (shared by both sides):
-- Service: `12345678-1234-1234-1234-123456789abc`
-- Characteristic: `12345678-1234-1234-1234-123456789abd`
+**The protocol.** One advertisement each way, manufacturer ID `0xFFFF` (which the
+Bluetooth SIG reserves for exactly this kind of private use):
+
+```
+button → phone   FF FF 'G' 'B' 02 <session lo> <session hi> <counter>
+phone → button   FF FF 'G' 'A' 02 <session lo> <session hi> <counter>
+```
+
+The session bytes are random, generated fresh on each press. The phone acts on a
+session it has not seen before and echoes it straight back, which is how the
+button knows to stop broadcasting and power down. Nothing is stored on either
+side between presses, and there is no pairing, bonding or connection state to go
+stale. **Both ends must be updated together** — the app and the firmware are a
+matched pair.
 
 ---
 

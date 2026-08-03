@@ -48,6 +48,14 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 add(Manifest.permission.BLUETOOTH_CONNECT)
                 add(Manifest.permission.BLUETOOTH_ADVERTISE)
+                // Listening for the button's broadcast. Without this the
+                // sunflower does nothing at all.
+                add(Manifest.permission.BLUETOOTH_SCAN)
+            } else {
+                // Before Android 12 a BLE scan returns an empty list without
+                // location access, and does so without reporting an error —
+                // which would look exactly like a button that stopped working.
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
             }
         }
 

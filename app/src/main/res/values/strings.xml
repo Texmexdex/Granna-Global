@@ -100,4 +100,14 @@
     <string name="service_waiting">Waiting for the button…</string>
     <string name="service_button_pressed">Opening the dialer…</string>
     <string name="service_open_dialer">Tap to make a call</string>
+
+    <!--
+      Shown on the home screen when the sunflower button cannot be heard. These
+      are for whoever is setting the phone up, not for her — she is never shown
+      a fault she cannot do anything about. The big green button keeps working
+      in every one of these cases.
+    -->
+    <string name="service_bluetooth_off">Bluetooth is switched off, so the sunflower button won\'t work.</string>
+    <string name="service_permission_needed">Granna needs permission to hear the sunflower button.</string>
+    <string name="service_bluetooth_unsupported">The sunflower button can\'t be reached on this phone.</string>
 </resources>

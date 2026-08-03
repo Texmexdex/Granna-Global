@@ -2,7 +2,8 @@
   The package attribute that used to be here is illegal from AGP 8 onwards —
   the namespace lives in app/build.gradle instead.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Phone -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
@@ -29,7 +30,13 @@
         </intent>
     </queries>
 
-    <!-- Bluetooth: we advertise as a peripheral, the button connects to us -->
+    <!--
+      Bluetooth. The button broadcasts a press; we listen for it and broadcast a
+      short acknowledgement back so it knows it was heard and can switch itself
+      off. Neither side ever opens a connection — that was the old design, and a
+      connection Android is free to drop at any moment is exactly what made the
+      button stop working.
+    -->
     <uses-permission
         android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30" />
@@ -38,6 +45,26 @@
         android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+
+    <!--
+      neverForLocation is an assertion that we will not work out where she is
+      from what the radio can see, which is true: the scan is filtered down to a
+      single manufacturer payload from one device. It also means Android 12 and
+      later will not make her hand over location access to use her own button.
+    -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s" />
+
+    <!--
+      Android 11 and earlier have no such assertion available: a BLE scan there
+      returns an empty list, silently, without location permission. Capped at 30
+      so newer phones are never asked for it.
+    -->
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="30" />
 
     <!-- Staying available -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
