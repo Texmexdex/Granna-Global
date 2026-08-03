@@ -97,24 +97,41 @@
 
 // Which of the two builds in WIRING.md you have made.
 //
+//   0 — no extra parts, and the default. The switch connects BUTTON_PIN to
+//       ground and wakes the board out of deep sleep. Draw between presses:
+//       tens of microamps. This is what works on a bare board with the
+//       sunflower wired straight to GPIO 13, which is how it is wired today.
+//
 //   1 — latch fitted. The switch drives the power circuit and nothing else; it
 //       is not wired to a GPIO at all, because the switch node sits at battery
 //       voltage when released and that is above what the pin can take. Power
 //       arriving *is* the press. Draw between presses: nothing measurable.
 //
-//   0 — no extra parts. The switch connects BUTTON_PIN to ground and wakes the
-//       board out of deep sleep. Draw between presses: tens of microamps.
-#define USE_HOLD_PIN    1
+// The default is 0 deliberately. With 1 the button pin is never even
+// configured, so flashing it onto a board with no latch gives you a sunflower
+// that does nothing at all — and nothing to suggest why.
+#define USE_HOLD_PIN    0
 
 // Serial costs a second and a half of start-up, which is the single biggest
 // avoidable delay in the whole path. Off in normal use.
 #define DEBUG_SERIAL    0
 
-// If the acknowledgement ever misbehaves, set this to 0: the button then
-// broadcasts blindly for a fixed time and shuts down without waiting to be
-// told it worked. Less feedback, fewer moving parts.
-#define WAIT_FOR_ACK        1
-#define BLIND_BROADCAST_MS  2500
+// Whether to wait for the phone to confirm it heard the press.
+//
+//   0 — and the default. Broadcast for BLIND_BROADCAST_MS, then sleep. The
+//       radio only ever transmits, so there is nothing that can stall.
+//
+//   1 — also listen for the phone's acknowledgement, which lets the board stop
+//       early and lets the light say whether the phone actually got it.
+//
+// Set to 0 because the first board it ran on never reached deep sleep: the
+// light stayed white and the only way to get another press out of it was the
+// reset button. Advertising and scanning at the same time is the only thing in
+// here that can block, which makes it the suspect. The scan is non-blocking
+// now, but off by default until there is a board it has been seen to work on —
+// a button that always works and says less beats one that says more and hangs.
+#define WAIT_FOR_ACK        0
+#define BLIND_BROADCAST_MS  2000
 
 // ── Protocol — must match ButtonService.kt ──────────────────────────────────
 //
@@ -236,6 +253,8 @@ static const uint8_t *findManufacturerData(const uint8_t *payload, size_t len, s
 
 // ── Listening for the phone's acknowledgement ───────────────────────────────
 
+#if WAIT_FOR_ACK
+
 class AckListener : public BLEAdvertisedDeviceCallbacks {
   void onResult(BLEAdvertisedDevice device) override {
     if (gotAck) return;
@@ -259,6 +278,11 @@ class AckListener : public BLEAdvertisedDeviceCallbacks {
 };
 
 static AckListener ackListener;
+
+/** Required by the non-blocking form of BLEScan::start(). Nothing to do. */
+static void scanFinished(BLEScanResults results) {}
+
+#endif  // WAIT_FOR_ACK
 
 // ── Broadcasting the press ──────────────────────────────────────────────────
 
@@ -345,8 +369,24 @@ static void shutDown() {
     delay(20);
   }
 
-  rtc_gpio_pullup_en(BUTTON_PIN);
+  // The pull-up has to be set up through the RTC peripheral, not the ordinary
+  // GPIO one.
+  //
+  // pinMode(INPUT_PULLUP) configures the *digital* pull-up, and the digital
+  // GPIO block is powered down in deep sleep. Calling rtc_gpio_pullup_en() on
+  // its own is not enough either: until rtc_gpio_init() hands the pad over to
+  // the RTC block, that call writes a register that is not driving anything.
+  //
+  // Either way the result is the same and it is the worst possible one — the
+  // pin floats while asleep. A long open wire on a floating input is an
+  // aerial: it drifts to whatever the room induces on it, so the board either
+  // never wakes, or wakes over and over on nothing. That is exactly the mix of
+  // "the button does nothing" and "it never goes to sleep" this was doing.
+  rtc_gpio_init(BUTTON_PIN);
+  rtc_gpio_set_direction(BUTTON_PIN, RTC_GPIO_MODE_INPUT_ONLY);
   rtc_gpio_pulldown_dis(BUTTON_PIN);
+  rtc_gpio_pullup_en(BUTTON_PIN);
+
   esp_sleep_enable_ext0_wakeup(BUTTON_PIN, 0);
 #endif
 
@@ -380,7 +420,28 @@ void setup() {
 #if DEBUG_SERIAL
   Serial.begin(115200);
   delay(1500);
+  Serial.println();
   Serial.println("=== Granna Button ===");
+
+  // Says whether the sunflower woke us or something else did. Without this
+  // there is no way to tell a button that works from a reset button being
+  // pressed, or from a board waking itself on a floating pin.
+  switch (esp_sleep_get_wakeup_cause()) {
+    case ESP_SLEEP_WAKEUP_EXT0:
+      Serial.println("Woken by the button. This is what should happen.");
+      break;
+    case ESP_SLEEP_WAKEUP_TIMER:
+      Serial.println("Woken by the timer (latch build: power did not drop).");
+      break;
+    case ESP_SLEEP_WAKEUP_UNDEFINED:
+      Serial.println("Fresh power-on or reset, not a wake.");
+      break;
+    default:
+      Serial.printf("Woken by cause %d.\n", (int)esp_sleep_get_wakeup_cause());
+      break;
+  }
+  Serial.printf("Button pin reads %s right now.\n",
+                digitalRead(BUTTON_PIN) ? "HIGH (released)" : "LOW (pressed)");
 #endif
 
   uint32_t r = esp_random();
@@ -403,15 +464,19 @@ void setup() {
   scan->setInterval(60);       // milliseconds
   scan->setWindow(50);         // leave the radio room to keep advertising
 
+  // Non-blocking. The blocking form of start() waits on a semaphore that is
+  // only released when the scan ends, and if scanning cannot start — which is
+  // a real possibility while the same radio is advertising — it never returns
+  // and the board never reaches deep sleep. Handing it a completion callback
+  // makes it return straight away and lets us own the timeout ourselves.
+  scan->start(ACK_TIMEOUT_MS / 1000, scanFinished, false);
+
   uint32_t deadline = millis() + ACK_TIMEOUT_MS;
   while (!gotAck && millis() < deadline) {
-    // Blocking, a second at a time. onResult still fires from the Bluetooth
-    // task during the call, so a slice ends at most a second after the ack
-    // lands. That delays switching off, never the phone.
-    scan->start(SCAN_SLICE_S, false);
-    scan->clearResults();
+    delay(20);
   }
 
+  scan->stop();
   stopBroadcasting();  // delivered; stop spending power on it
 
   if (gotAck) {
@@ -421,6 +486,9 @@ void setup() {
     blink(BAD, 3, 400, 250);  // red, slowly: out of range, or the phone is off
   }
 #else
+  // Green here means "sent", not "confirmed" — with the acknowledgement off
+  // there is no way to know whether the phone was listening. Still worth
+  // showing: it tells her the sunflower woke up and did its job.
   delay(BLIND_BROADCAST_MS);
   blink(GOOD, 2, 90, 90);
 #endif

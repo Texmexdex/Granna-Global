@@ -30,6 +30,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -425,17 +426,24 @@ class ButtonService : Service() {
     }
 
     /**
-     * Opens the dialer via a full-screen intent.
+     * Opens the dialer.
      *
-     * A direct startActivity() from a background service is blocked from
-     * Android 10 onwards. Posting a high-priority notification carrying a
-     * full-screen intent asks the system to launch it for us — the same route
-     * an incoming call takes — which works from the background and over the
-     * lock screen.
+     * From Android 10, a service cannot simply call startActivity() — the
+     * background activity launch is dropped, silently. There are two ways past
+     * that, and which one is available decides how this behaves.
      *
-     * We still call startActivity() afterwards: when the app happens to be in
-     * the foreground it is allowed, and it opens the dialer immediately rather
-     * than waiting on the notification path.
+     * **Overlay permission granted.** "Display over other apps" exempts us from
+     * the restriction outright, so we launch directly. Instant, works whether
+     * the phone is awake, asleep or locked, and no notification appears at all.
+     * This is the path worth having.
+     *
+     * **Otherwise, a full-screen intent.** A high-priority notification carrying
+     * one asks the system to launch on our behalf, the same route an incoming
+     * call takes. The catch is that the system only honours it when the screen
+     * is off or locked. Awake and unlocked, it degrades to a heads-up
+     * notification she has to notice and tap — which is not a button any more,
+     * and is exactly the failure this path was supposed to prevent. It stays as
+     * the fallback because it is better than nothing, not because it is good.
      */
     private fun launchDialer() {
         val dialerIntent = Intent(this, DialerActivity::class.java).apply {
@@ -443,6 +451,14 @@ class ButtonService : Service() {
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
+
+        if (canLaunchDirectly()) {
+            runCatching { startActivity(dialerIntent) }
+                .onFailure { Log.e(TAG, "Direct launch refused", it) }
+            return
+        }
+
+        Log.w(TAG, "No overlay permission; falling back to a full-screen intent")
 
         val fullScreenPendingIntent = PendingIntent.getActivity(
             this, 0, dialerIntent,
@@ -467,8 +483,12 @@ class ButtonService : Service() {
             Log.e(TAG, "Notification permission missing; cannot use full-screen intent", e)
         }
 
+        // Still worth trying: allowed when the app happens to be foreground.
         runCatching { startActivity(dialerIntent) }
     }
+
+    private fun canLaunchDirectly(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(this)
 
     // ── Reacting to the phone's own state ────────────────────────────────────
 

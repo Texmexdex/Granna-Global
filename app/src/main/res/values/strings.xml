@@ -23,6 +23,7 @@
     <string name="main_grant_permissions">GRANT PERMISSIONS</string>
     <string name="main_fullscreen_needed">Allow Granna to open over the lock screen so the button works when the phone is asleep.</string>
     <string name="main_open_settings">OPEN SETTINGS</string>
+    <string name="main_overlay_needed">Granna needs “Display over other apps” to open the dialer when the button is pressed. Without it Android only shows a notification to tap.</string>
     <string name="main_contacts_loaded">%1$d people ready to call</string>
 
     <!-- ── Dialer, on screen ───────────────────────────────────────────── -->

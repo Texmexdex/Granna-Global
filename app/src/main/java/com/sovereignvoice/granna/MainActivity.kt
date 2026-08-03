@@ -113,6 +113,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnGrantPermissions.setOnClickListener { requestMissingPermissions() }
         binding.btnFullScreenSettings.setOnClickListener { openFullScreenIntentSettings() }
+        binding.btnOverlaySettings.setOnClickListener { openOverlaySettings() }
     }
 
     override fun onResume() {
@@ -172,8 +173,34 @@ class MainActivity : AppCompatActivity() {
             if (canUseFullScreenIntent()) View.GONE else View.VISIBLE
         binding.tvFullScreenHint.visibility = binding.btnFullScreenSettings.visibility
 
+        // The one that decides whether the button opens anything at all.
+        binding.btnOverlaySettings.visibility =
+            if (canDrawOverlays()) View.GONE else View.VISIBLE
+        binding.tvOverlayHint.visibility = binding.btnOverlaySettings.visibility
+
         startButtonService()
         showContactCount()
+    }
+
+    /**
+     * Whether Android will let the service open the dialer on a press.
+     *
+     * Without this the background activity launch is dropped and the press
+     * turns into a notification to tap — which is not something she can use.
+     */
+    private fun canDrawOverlays(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+
+    private fun openOverlaySettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.fromParts("package", packageName, null)
+        )
+        runCatching { startActivity(intent) }.onFailure {
+            // Some builds refuse the per-app form and only accept the list.
+            runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) }
+        }
     }
 
     private fun showContactCount() {

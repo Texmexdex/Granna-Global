@@ -95,6 +95,34 @@
                 android:backgroundTint="#FFAA00"
                 android:visibility="gone" />
 
+            <!--
+              The one that decides whether the sunflower button works at all.
+              Without it Android blocks the dialer from opening and leaves a
+              notification to tap instead, which she cannot be expected to find.
+              Vanishes for good once granted, like the others.
+            -->
+            <TextView
+                android:id="@+id/tvOverlayHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/main_overlay_needed"
+                android:textSize="16sp"
+                android:textColor="#FFAA00"
+                android:gravity="center"
+                android:visibility="gone"
+                android:layout_marginTop="32dp"
+                android:layout_marginBottom="8dp" />
+
+            <Button
+                android:id="@+id/btnOverlaySettings"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/secondary_button_height"
+                android:text="@string/main_open_settings"
+                android:textSize="18sp"
+                android:textColor="#000000"
+                android:backgroundTint="#FFAA00"
+                android:visibility="gone" />
+
         </LinearLayout>
     </ScrollView>
 

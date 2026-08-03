@@ -80,6 +80,21 @@
     -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
+    <!--
+      "Display over other apps". This is what actually makes the button open the
+      dialer.
+
+      A full-screen intent only gets promoted to a launch when the screen is off
+      or locked. With the phone awake and unlocked — which is most of the time
+      she would be using it — Android shows it as an ordinary heads-up
+      notification instead, and she has to find and tap it. That is not a button
+      any more.
+
+      Holding this permission exempts us from the background activity launch
+      restriction, so the dialer opens immediately either way.
+    -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <uses-feature
         android:name="android.hardware.bluetooth_le"
         android:required="false" />
