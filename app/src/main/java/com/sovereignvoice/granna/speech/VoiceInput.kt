@@ -252,6 +252,7 @@ class VoiceInput(private val context: Context) {
                 SpeechRecognizer.ERROR_SERVER -> {
                     if (!preferOffline) {
                         preferOffline = true
+                        Log.w(TAG, "FALLBACK: online speech recognition failed (recogniser error $error); retrying with on-device recognition preferred (API 33+ only; older Android just retries online)")
                         retryOrGiveUp(sawSpeech = heardAnySpeech, force = true)
                     } else {
                         deliverWhatWeHave(Result.Unavailable("No connection"))
@@ -298,6 +299,9 @@ class VoiceInput(private val context: Context) {
 
     private fun deliverWhatWeHave(fallback: Result) {
         val hypotheses = dedupe()
+        if (hypotheses.isNotEmpty() && fallback is Result.Unavailable) {
+            Log.w(TAG, "Recognition ended with '${fallback.reason}'; delivering ${hypotheses.size} hypotheses gathered before the failure")
+        }
         finish(if (hypotheses.isNotEmpty()) Result.Heard(hypotheses) else fallback)
     }
 
